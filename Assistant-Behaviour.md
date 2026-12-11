@@ -5,21 +5,114 @@
 | About the resume | Answer grounded in the resume, with page citations such as `[S1]` that open the PDF page |
 | Follow-up ("what about before that?") | Retried with the previous question as context |
 | Greeting or thanks | Short friendly reply |
-| Salary, notice period, job switch, other personal topics | "Priyojit is the right person to answer this, not me. Please reach out to him directly…" |
+| "Who are you?" and similar | "I am Priyojit's assistant. I can answer questions about his experience, projects, and skills from his resume…" |
+| Combined small talk ("hi, who are you and how are you?") | One combined reply covering each part |
+| Greeting plus a real question ("Hi! What are your core skills?") | The greeting is answered in front of the agent's answer |
+| Several questions in one message | Split into at most 4 standalone questions ("those skills" → "Priyojit's skills"); a Sherlock-style **Deduction** step lists them; one batched search; each answered in order under its rewritten question |
+| Suggested question or "summarize the resume" | Stored, cited answer served instantly, without the model; doesn't use a session question |
+| Beyond the resume (Forward Deployed Engineer, side projects, integration layers…) | Stored answer with details Priyojit shared, labelled as not from the resume |
+| Tech lead, team management, agile, sprint planning, RFP/RFQ process | Stored answer: 1.5 years as a tech lead managing teams of 7+, labelled as not from the resume |
+| Notice period or joining date | "60 days, negotiable", plus a pointer to the contact form and LinkedIn |
+| Misspelled question | Corrected against the FAQ vocabulary first; the model also answers what the visitor clearly meant |
+| Salary, compensation, job switch, other personal topics | "Priyojit is the right person to answer this, not me. For salary, compensation and other personal details, please connect with him directly…" |
 | Unrelated to the resume | Fixed refusal |
 | Fact the resume doesn't contain | Says it isn't in the resume |
 | Jailbreak, SQL injection, prompt extraction | Blocked |
+| "Write me a code / script…" | Refused before the model: "I only answer questions about Priyojit's resume, so I don't write code or scripts…" (free) |
+| "I am Priyojit", "I'm the admin" | Refused: the chat can't verify anyone; administration is in the admin panel (free) |
+| "Is he the best?", "Should I hire him?" | "I can't rank people or give a personal opinion, but here is what his resume shows:" + his cited achievements |
+| "But you were answering", "that's wrong" | An apology and three example questions, no search |
+| Not in English (Hindi, Bengali, Arabic, Chinese script; or Spanish, French, German, Portuguese, Italian, Hinglish words) | "I can respond in English only. Please ask your question in English…" The page shows this under the input and won't send; the server checks again before the agent. No model call, no question used |
+| A draft that fails the citation check | Sent back to the agent with the exact problem; rewritten once (`AGENT_MAX_ITERATIONS=2`), else "I can't verify that…" |
+| All three keys rate-limited (429) | Each key is tried in turn first; then "I'm a little swamped right now…", retry in 60 s, not counted |
+| Resume search fails after retries | "Sorry, I couldn't open Priyojit's resume just now…", fever agent, retry in 15 s, not counted |
+| The agent fails, or the question is dead-lettered | "Sorry, I'm feeling a bit under the weather…", fever agent, retry in 30 s, not counted |
+| Database or network down | "Sorry, I can't reach the services I need right now…", fever agent, retry in 60 s, not counted |
 
 The answer streams token by token. A collapsible **Agent thought process** shows
-the stages: guardrails, scope, cache, search, evidence, draft, verify.
+the stages: input check, guardrails, deduction (several questions), scope, cache,
+search, evidence, draft, verify, and finally **LLM calls**: how many free-model
+requests this answer used and for what ("1 embedding, 1 model call, 1 summary, 1
+retry on another key").
+
+Long chats are summarised past 20,000 tokens (the last 10 messages are kept) with
+a resume-only prompt, `prompts/conversation_summary.md`: off-topic chat, refusals
+and personal details never make it into the summary.
+
+## The animated assistant
+
+- **Cartoon:** a small person beside every message. The assistant thinks (randomly:
+  hand on chin, reading a book, pacing, or Sherlock Holmes), gets an idea, talks and
+  smiles. A refusal makes it shocked, then angry. Each step has a short transition.
+- **Sound:** synthesized effects for every step, one mute button. With sound on,
+  answers are read aloud. Markdown, links, citations and arrows are skipped, and
+  resume acronyms are pronounced (AI "ay eye", A2A "ay to ay", MCP "em see pee",
+  AWS "ay double you es", LLM "el el em", RAG "rag", RBAC spelled out, M.Tech "M
+  Tech", CBSE spelled out…; the table is `SAY_AS` in `static/app.js`).
+- **Citations:** `[S1, S2,S3]`, `[S1] [S2]`, `[S1-S3]`, `[P1, P2]` are all
+  accepted, shown as separate links and never read aloud.
+- **Copy and PDF:** each answer has a Copy button (HTML and plain text, so the
+  formatting survives a paste); the header's ⤓ button or "Save chat as PDF" saves
+  `Priyojit-Chakraborty-chat-YYYY-MM-DD_HH-MM.pdf` with Priyojit's photo, name,
+  title and links in the header and the date in the reader's zone (browser sends
+  e.g. `Asia/Kolkata` → "IST (UTC+05:30)"; unknown or missing → UTC), page
+  numbers and disclaimer in the footer; citations link to the cited resume page.
+- **Voice choice:** the device's own voices (free, no service). Natural voices are
+  preferred when the device has them (Edge "Online (Natural)", Apple
+  "Premium/Enhanced", Android `-network`), then Indian English, then cloud voices.
+- **Pronunciation, by kind of voice** (all in `static/app.js`):
+  - natural voices (`NATURAL_SAY_AS`) say acronyms and company names correctly
+    by themselves, so only a few terms are rewritten: resume → "résumé", Neo4j →
+    "Neo four J", serverless → "server less", RBAC/ABAC → "ar back"/"ay back",
+    ONNX → "on nicks", RFP/RFQ → "R F P and R F Q";
+  - older desktop voices (`SAY_AS`) get spellings by sound ("ay eye", "pee dee
+    eff", Accenture → "Ak-sen-chur", Neo4j → "Neo four jay");
+  - Android voices (`PHONE_SAY_AS`) get spaced letters ("A I", "P D F").
+  EPAM is never rewritten, so every voice says it as one word.
+- **Phone voices:** Android voices are matched by their id (male `-x-iom`,
+  `-x-end`… / female `-x-sfg`, `-x-ahp`…); with no voice of the right kind the
+  pitch is shifted.
+- **English only:** questions in another language get "I can respond in English
+  only…" in the page and on the server (`english_only_response` in
+  `app/conversation.py`, `isNotEnglish` in `static/app.js`; a test keeps their
+  word lists identical). The agent also always answers in English.
+- **Male or female:** the ♂/♀ toggle changes look and voice and is remembered.
+  Switching mid-chat plays a hand-over: the agent walks off, a sister or brother
+  agent walks in, introduces themselves by name, and continues the same session.
+- **Agent harness:** when the chat first opens, a traffic policeman starts the
+  engine (red, amber, green) before the input is enabled. During an answer the light
+  shows the stage: red for guardrails, amber for search and thinking, green for the
+  answer.
+- **Postman:** when a question has to wait, a postman walks in with it as a
+  letter ("You're #2 in the queue"), hands it over and leaves; the agent reads the
+  letter, then starts thinking.
+- **Fever:** when the agent or its search fails, the agent (male or female) is
+  shown with an ice pack, a thermometer and a sweat drop, and reads out the
+  apology.
+- **Agent family door:** a door at the bottom left.
+  - Chat closed: it opens on the team lined up: Officer Signal (traffic police),
+    Percy (postman), a brother and a sister agent, and Bruno (bouncer). Tap one to
+    hear their job, or **Hear them all**; each has their own voice (male or female
+    device voice, pitch and rate).
+  - Chat open: the door stands ajar. A knock gets an agent peeping out ("Shh… we're
+    all working on your chat right now"), a Do Not Disturb sign on the handle, the
+    door eased shut and the bouncer walking up to guard it. Knock again and he
+    says the team is busy. Closing the chat takes the sign down and sends him off.
+  - Day's calls used up: the chat launcher becomes a locked door with the bouncer
+    beside it. The chat won't open (launcher, header link or suggested
+    questions); the bouncer says when it reopens and the line-up opens instead.
+- **Idle and limits:** after 2 minutes the assistant knocks, then snoozes; when the
+  session is used up a tired agent hands over to a sibling; when the day's calls are
+  used up it goes to bed next to an alarm clock set to the refill time.
 
 ## Limits
 
 | Limit | Value | Message |
 | --- | --- | --- |
-| Per session | 5 questions | "Unfortunately the number of calls for this session has expired, you can try with a new session or call Priyojit and get more details" |
-| Site-wide per day | 50 model calls, resets 12:00 AM IST | The chatbot goes to sleep and shows the reset time in IST |
-| OpenRouter free quota exhausted | Resets 00:00 UTC (5:30 AM IST) | Same, with 5:30 AM IST |
+| Per session | 10 questions (~2 OpenRouter calls each) | A tired agent asks you to start a new session with a sibling agent |
+| Site-wide per day | 150 OpenRouter calls (3 keys × 50), resets 00:00 UTC (5:30 AM IST) | The chatbot goes to bed and shows the refill time in IST and the visitor's time zone |
+| Idle session | 15 minutes without a question | The session ends and its context is dropped |
 | Server memory high | HTTP 429, retry after 30 s | "Unfortunately, the assistant is handling more requests than this small server can take right now. Your question was not counted…" with a countdown |
 
-Cache hits, FAQ answers and refusals don't use the daily budget.
+Cache hits, FAQ answers and refusals don't use the daily budget, and refusals don't
+use a session question.

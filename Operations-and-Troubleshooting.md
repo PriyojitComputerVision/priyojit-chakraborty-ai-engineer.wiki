@@ -2,10 +2,21 @@
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
+| Every answer is "I can't verify that from Priyojit's resume" | The search tool's input schema rejects the injected runtime (`extra="forbid"`), so every search fails | Keep `ResumeSearchInput` at `extra="ignore"`; `tests/test_agent.py` covers it |
+| "Resume chat is temporarily unavailable" locally | `DATABASE_URL` empty or the database is unreachable | Point `DATABASE_URL` at Neon (see [Local setup](Local-Setup)); set `AUTO_REINDEX=false` to skip the start-up re-index |
+| Read-aloud mispronounces a term | Term missing from the voice's list | Add it in `static/app.js`: `NATURAL_SAY_AS` (Edge/Apple natural voices), `SAY_AS` (older desktop voices; Android derives `PHONE_SAY_AS` from it) |
+| An English question is refused as "English only" | Two or more words from the foreign word list outnumber English words | Adjust `_FOREIGN_WORD_LIST` / `_ENGLISH_WORD_LIST` in `app/conversation.py` and the same sets in `static/app.js` (a test checks they match) |
 | Every question is refused as out of scope | Index empty or stale | `uv run python -m scripts.check_drift`; re-index with `uv run python -m app.ingest` |
-| Chatbot asleep: "Today's LLM limit…" | 50 site calls used, or OpenRouter's free quota exhausted | Wait for the reset time shown in IST, or add OpenRouter credits (1,000/day) |
+| Chatbot asleep: "Work's over for the day!" | 150 site calls used (3 keys × 50), or OpenRouter's free quota exhausted | Wait for the refill time shown (00:00 UTC, 5:30 AM IST), or add OpenRouter credits |
+| "I'm a little swamped right now" | All three keys returned a per-minute 429 | Wait a minute; keys rest 60 s each. Frequent: lower traffic or add credits |
+| Fever agent: "couldn't open Priyojit's resume" | Search failed after `TOOL_RETRY_ATTEMPTS` | Check the database (`/api/health`) and server log |
+| Fever agent: "under the weather" | Agent error or dead-lettered question | Server log; `/api/queue` shows `dead_letter.recent` (no question text) |
+| Daily counter back at 0 after a deploy | `openrouter_key_usage` not created (DB down at startup) | Restart once the DB is up; counts are re-sent after an outage |
 | HTTP 429 "server can take right now" | Memory above `MEMORY_SOFT_LIMIT_MB` | Normal under bursts; if frequent, lower `CHAT_QUEUE_PARTITIONS` or `MAX_CONVERSATION_SESSIONS` |
-| Render restarts (out of memory) | Limit too close to 512 MB | Lower `MEMORY_SOFT_LIMIT_MB` (e.g. 380) |
+| Render restarts (out of memory) | Limit too close to 512 MB | Lower `MEMORY_SOFT_LIMIT_MB` (e.g. 380) or `WORKER_THREADS`; keep `MALLOC_ARENA_MAX=2` in the Dockerfile |
+| Render restarts with no deploy | Free tier slept (no traffic for 15 min) | Check **Actions → Keep Render awake** runs every 5 min and `RENDER_URL` is set |
+| Admin popup doesn't open, goes to `/admin` | `/admin/session` refused (admin not configured, or not same-origin) | Set `ADMIN_USERNAME` and `ADMIN_PASSWORD_HASH`; the `/admin` page still works |
+| Admin popup: "Too many failed attempts" | 5 wrong passwords in this browser session | Close the browser (new session) and try again |
 | PDF links point to the app, not storage | Storage unreachable, so `auto` fell back to local | Check `AWS_ENDPOINT_URL_S3`, `S3_REGION`, keys and bucket; upload with `app.ingest` |
 | `InvalidAccessKeyId` from storage | Neon keys sent to AWS | Set `AWS_ENDPOINT_URL_S3` to the Neon storage endpoint |
 | WebSocket fails on Render | App doesn't see https | `FORWARDED_ALLOW_IPS=*` and `PUBLIC_BASE_URL` set to the https URL |
