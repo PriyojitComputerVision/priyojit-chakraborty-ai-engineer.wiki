@@ -4,12 +4,13 @@
 
 | Stage | Checks |
 | --- | --- |
-| Pre (user input) | Strip invisible characters; redact emails, phone numbers and card numbers; block jailbreaks, indirect injections and SQL injection; refuse requests to write code and claims to be Priyojit or an admin (a chat can't verify identity) |
+| Pre (user input) | Strip invisible characters; redact card numbers (emails and phone numbers are kept on purpose); block jailbreaks, indirect injections and SQL injection; refuse requests to write code and claims to be Priyojit or an admin (a chat can't verify identity) |
 | Retrieval | Sanitize resume passages against data poisoning and fence them as untrusted text |
 | Post (answer) | Block prompt leakage; every claim must cite a real source (grouped markers like `[S1, S2]` are normalised first). A failing draft goes back to the agent once with the exact problem (`AGENT_MAX_ITERATIONS=2`), then the answer fails closed |
-| Chat PDF export | Built from the transcript the page sends, same-origin only, at most 80 messages of 6,000 characters; only https and same-site links are kept; nothing is stored |
+| Chat PDF export | Built from the transcript the page sends, same-origin only, at most 80 messages of 6,000 characters; only https, same-site, `mailto:` (a valid email) and `tel:` (10–15 digits) links are kept; nothing is stored |
+| Answer links in the chat | Only the resume download, LinkedIn, GitHub and certificate hosts (https), plus `mailto:` / `tel:` for emails and phone numbers; anything else stays plain text |
 
-LangChain PII middleware also redacts inside the agent loop.
+LangChain PII middleware also redacts card numbers inside the agent loop.
 
 ## Access control
 
@@ -117,7 +118,7 @@ logs.
 - OpenRouter keys are pooled (`OPENROUTER_API_KEY_1..3`) and never logged; each
   request goes to the key with the most free requests left.
 - Audit events never contain question or answer text. The admin chat history
-  stores questions only after PII redaction (see [Admin panel](Admin-Panel)).
+  stores questions only after card-number redaction (see [Admin panel](Admin-Panel)).
 
 ## Secrets
 
